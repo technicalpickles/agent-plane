@@ -274,6 +274,19 @@ class UnifiedSandboxCapabilityE2ETest < Minitest::Test
     refute Dir.exist?(scratch_repo), "expected scratch git store #{scratch_repo} to be cleaned up on session revoke"
   end
 
+  def test_sandbox_exec_through_mcp_gateway_can_run_longer_than_thirty_seconds
+    token = issue_sandbox_token!("sess-slow-#{SecureRandom.hex(6)}")
+    mcp_tool_call(token, "create_sandbox", { "mode" => "interactive" })
+
+    result = mcp_tool_call(token, "exec", {
+      "command" => "sleep 32; echo done; exit 3",
+      "timeout_seconds" => 60
+    })
+
+    assert_equal 3, result["exit_code"], result.inspect
+    assert_equal "done\n", result["stdout"]
+  end
+
   private
 
   def issue_sandbox_token!(session_id)
