@@ -4,6 +4,7 @@ require "uri"
 class McpController < ApplicationController
   MAX_BODY_BYTES = 32_768
   MAX_PROXY_BODY_BYTES = 4 * 1024 * 1024
+  SANDBOX_READ_TIMEOUT_SECONDS = 305
   CREATE_KEYS = %w[session_id compartment toolkit connection_name upstream_url allowed_tools forbidden_tools ttl_seconds sandbox_grant metadata].freeze
   OPERATOR_TOKEN_KEYS = %w[session_id sandbox_id compartment ttl_seconds].freeze
   OPERATOR_SANDBOX_TOOLS = %w[read_file write_file exec].freeze
@@ -369,7 +370,7 @@ class McpController < ApplicationController
     http = Net::HTTP.new(uri.host, uri.port)
     http.use_ssl = uri.scheme == "https"
     http.open_timeout = 10
-    http.read_timeout = 30
+    http.read_timeout = (toolkit == McpToken::SANDBOX_TOOLKIT) ? SANDBOX_READ_TIMEOUT_SECONDS : 30
 
     upstream_req = Net::HTTP::Post.new(uri.request_uri)
     upstream_req["Content-Type"] = request.headers["Content-Type"].presence || "application/json"

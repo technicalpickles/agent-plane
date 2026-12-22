@@ -25,6 +25,8 @@ const (
 	maxBrokerRespLen    = 256 << 10
 	maxToolsListLen     = 8 << 20
 	defaultTimeout      = 30 * time.Second
+	sandboxTimeout      = 310 * time.Second
+	sandboxToolkit      = "sandbox"
 	defaultApprovalPoll = 1 * time.Second
 	maxApprovalWait     = 10 * time.Minute
 )
@@ -45,6 +47,7 @@ type handler struct {
 	brokerAccessRequestBase string
 	brokerToken             string
 	brokerClient            *http.Client
+	sandboxClient           *http.Client
 	logger                  *log.Logger
 	approvalPollInterval    time.Duration
 }
@@ -85,6 +88,10 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	_, sandboxClient, err := gwhttp.ConfigureBrokerClient(cfg.BrokerURL, cfg.BrokerClient, sandboxTimeout)
+	if err != nil {
+		return nil, err
+	}
 
 	logger := cfg.Logger
 	if logger == nil {
@@ -102,6 +109,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		brokerAccessRequestBase: brokerBase + "/v1/access_requests/",
 		brokerToken:             cfg.BrokerToken,
 		brokerClient:            brokerClient,
+		sandboxClient:           sandboxClient,
 		logger:                  logger,
 		approvalPollInterval:    pollInterval,
 	}, nil
@@ -184,7 +192,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.brokerClient.Do(proxyReq)
+	proxyClient := h.brokerClient
+	if toolkit == sandboxToolkit {
+		proxyClient = h.sandboxClient
+	}
+	resp, err := proxyClient.Do(proxyReq)
 	if err != nil {
 		h.logger.Printf("mcp failed toolkit=%s method=%s status=502 reason=broker_unreachable", toolkit, env.Method)
 		http.Error(w, "bad gateway", http.StatusBadGateway)
@@ -215,7 +227,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 			return
 		}
-		resp, err = h.brokerClient.Do(retryReq)
+		resp, err = proxyClient.Do(retryReq)
 		if err != nil {
 			h.logger.Printf("mcp failed toolkit=%s method=%s status=502 reason=broker_unreachable_retry", toolkit, env.Method)
 			http.Error(w, "bad gateway", http.StatusBadGateway)
